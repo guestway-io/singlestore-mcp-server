@@ -6,44 +6,33 @@ project adheres to semantic versioning.
 
 ## [Unreleased]
 
+### Removed (December 2026)
+- The office Mac mini deployment, which is gone: the `tunnel` sidecar (Studio's
+  `/proxy` over Cloudflare Access), `docker-compose.yml`, and their README
+  sections and `.env.example` settings. The server runs on ECS Fargate
+  (guestway-io/infrastructure `fargate/mcp/`) and connects to SingleStore
+  directly over TLS.
+
 ### Added
-- `tunnel` sidecar: alpine + `websocat` image at [`tunnel/Dockerfile`](tunnel/Dockerfile)
-  that bridges the MCP container's TCP MySQL traffic into Studio's
-  `wss://${STUDIO_HOST}/proxy?hostname=&port=` endpoint, authenticated with
-  Cloudflare Access service-token headers (`CF-Access-Client-Id` /
-  `CF-Access-Client-Secret`). Optional `CF_AUTHORIZATION` cookie path for
-  short-lived dev runs.
-- Supervisor loop in [`tunnel/entrypoint.sh`](tunnel/entrypoint.sh) so the
-  single-shot `tcp-listen:` semantics of websocat don't break the MCP's
-  pool — websocat is re-execed after each connection closes.
-- `docker-compose.yml` now wires `tunnel` and `mcp` on the `mcp-net` network,
-  with `mcp` waiting on `tunnel`'s healthcheck (`nc -z 127.0.0.1 3306`).
 - TLS knobs in [`src/config.ts`](src/config.ts) and [`src/db.ts`](src/db.ts):
   `SINGLESTORE_TLS`, `SINGLESTORE_TLS_SERVERNAME`,
   `SINGLESTORE_TLS_REJECT_UNAUTHORIZED`. The vendored CA bundle is only
   consulted when TLS is on. Disabling certificate verification logs a loud
   `WARN` at pool creation.
-- README "Tunnel" section rewritten with Cloudflare-side setup, bring-up
-  steps, smoke tests, failure-mode FAQ, and security notes about Studio's
-  `/proxy` allowing arbitrary hostname/port pivots.
 
 ### Changed
 - Build script now copies `src/ca/` into `build/ca/` so the vendored CA
   ships in the runtime image. Previously the build emitted only `.js`
   files and would have failed at runtime as soon as `SINGLESTORE_TLS=true`
   was set.
-- `.env.example` reorganized around the tunnel-first deployment:
-  `SINGLESTORE_HOST` defaults to `tunnel`, TLS defaults to off (matches
-  the existing `--skip-ssl` mariadb usage in `export-org.nu`).
 
 ### Removed
 - **Bearer-token authentication on the `/mcp` HTTP endpoint** and the
   associated `MCP_BEARER_TOKEN` env var. The HTTP transport is now
   unauthenticated; the server logs a loud `WARN` when bound to a
   non-loopback interface so it's visible in logs. Trust the network the
-  Mac mini is on, or front it with something that does auth (mTLS proxy,
-  Tailscale ACL, etc.). The Cloudflare Access tunnel only protects the
-  Mac mini → SingleStore hop, not the laptop → Mac mini hop.
+  server is on, or front it with something that does auth (mTLS proxy,
+  Tailscale ACL, Cloudflare Access, etc.).
 - `Authorization` from the CORS allow-headers list and from logger
   redaction paths.
 
