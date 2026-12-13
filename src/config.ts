@@ -92,14 +92,25 @@ function parseBool(value: string | undefined, fallback: boolean): boolean {
   throw new Error(`Invalid boolean value: ${value}`);
 }
 
-function loadTlsConfig(): DbTlsConfig {
+// SINGLESTORE_TLS_CA: the PEM of the CA(s) to trust instead of the vendored SingleStore bundle, for a
+// self-hosted cluster whose certificate a private CA signed (Guestway's own clusters, infrastructure's
+// singlestore/TLS.md).
+function loadCustomCa(value: string): string {
+  if (!value.includes('BEGIN CERTIFICATE')) {
+    throw new Error('Invalid SINGLESTORE_TLS_CA: expected the PEM of one or more CA certificates.');
+  }
+  return value;
+}
+
+export function loadTlsConfig(): DbTlsConfig {
   const enabled = parseBool(process.env.SINGLESTORE_TLS, false);
   if (!enabled) {
     return { enabled: false, caBundle: undefined, servername: undefined, rejectUnauthorized: true };
   }
+  const customCa = process.env.SINGLESTORE_TLS_CA?.trim();
   return {
     enabled: true,
-    caBundle: loadCaBundle(),
+    caBundle: customCa ? loadCustomCa(customCa) : loadCaBundle(),
     servername: process.env.SINGLESTORE_TLS_SERVERNAME?.trim() || undefined,
     rejectUnauthorized: parseBool(process.env.SINGLESTORE_TLS_REJECT_UNAUTHORIZED, true),
   };
