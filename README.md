@@ -92,6 +92,7 @@ Copy `.env.example` to `.env` and edit.
 | Var                                   | Default | Notes                                                                                  |
 | ------------------------------------- | ------- | -------------------------------------------------------------------------------------- |
 | `SINGLESTORE_TLS`                     | `false` | Flip on if your cluster's MySQL port speaks TLS.                                       |
+| `SINGLESTORE_TLS_CA`                  | _unset_ | PEM of the CA(s) to trust instead of the vendored bundle (a self-hosted cluster).      |
 | `SINGLESTORE_TLS_SERVERNAME`          | _unset_ | SNI override so mysql2 verifies the cert against the cluster name, not `tunnel`.       |
 | `SINGLESTORE_TLS_REJECT_UNAUTHORIZED` | `true`  | Last-resort escape hatch for self-signed clusters. Logs a loud `WARN` when set false.  |
 
