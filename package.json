@@ -39,20 +39,20 @@
   },
   "homepage": "https://github.com/guestway-io/singlestore-mcp-server#readme",
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.29.0",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "cors": "^2.8.5",
-    "express": "^5.0.1",
-    "express-rate-limit": "^8.1.0",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.6",
     "helmet": "^8.1.0",
-    "mysql2": "^3.22.0",
-    "pino": "^10.0.0",
+    "mysql2": "^3.27.0",
+    "pino": "^10.4.0",
     "zod": "^3.23.8"
   },
   "devDependencies": {
     "@types/cors": "^2.8.17",
     "@types/express": "^5.0.0",
     "@types/node": "^22.0.0",
-    "tsx": "^4.19.0",
+    "tsx": "^4.23.16",
     "typescript": "^5.6.3"
   }
 }
