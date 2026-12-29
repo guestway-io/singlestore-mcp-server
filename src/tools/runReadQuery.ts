@@ -2,8 +2,7 @@ import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { RowDataPacket } from 'mysql2';
 import { getPool } from '../db.js';
-import { assertReadOnlySelect } from '../sqlGuard.js';
-import { jsonResult } from './shared.js';
+import { jsonResult, requireReadOnlySelect } from './shared.js';
 
 const MAX_ROWS = 1000;
 
@@ -21,10 +20,7 @@ export function registerRunReadQuery(server: McpServer): void {
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
     },
     async ({ query }) => {
-      const guard = assertReadOnlySelect(query);
-      if (!guard.ok) {
-        throw new Error(`Query rejected by read-only guard: ${guard.reason}`);
-      }
+      requireReadOnlySelect('run_read_query', query);
 
       const [rows] = await getPool().query<RowDataPacket[]>(query);
       const truncated = rows.length > MAX_ROWS;

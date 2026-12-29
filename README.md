@@ -22,9 +22,16 @@ Five read-only tools, all annotated with `readOnlyHint: true`:
 | `generate_er_diagram`  | Mermaid `erDiagram` derived from `information_schema`.                   |
 | `optimize_sql`         | `PROFILE` a SELECT, return summary, bottlenecks, and recommendations.    |
 
-`run_read_query` and `optimize_sql` are gated by `node-sql-parser` plus a
-forbidden-token backstop. Stacked statements, DDL, DML, `SET`,
-`SELECT ... FOR UPDATE`, and `INTO OUTFILE` are all rejected.
+`run_read_query` and `optimize_sql` only take a single statement that starts
+with `SELECT` or `WITH`. Stacked statements, DDL, DML, `SET`,
+`SELECT ... FOR UPDATE`, `SELECT ... INTO`, and executable comments
+(`/*! ... */`) are all rejected. The guard doesn't parse the SQL, so
+SingleStore's own syntax (`:>`, `::$`, ...) works; the read-only database user
+is what really prevents writes. Each rejection is logged with its reason and
+the query, without its literals and comments.
+
+Binary columns come back as text when they hold text, else as a `0x...`
+literal.
 
 ## Guestway deployment
 

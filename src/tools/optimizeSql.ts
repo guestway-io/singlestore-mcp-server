@@ -2,9 +2,8 @@ import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { RowDataPacket } from 'mysql2';
 import { getPool } from '../db.js';
-import { assertReadOnlySelect } from '../sqlGuard.js';
 import { analyzeProfileData } from '../profile/analyzer.js';
-import { jsonResult } from './shared.js';
+import { jsonResult, requireReadOnlySelect } from './shared.js';
 
 export function registerOptimizeSql(server: McpServer): void {
   server.registerTool(
@@ -19,10 +18,7 @@ export function registerOptimizeSql(server: McpServer): void {
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
     },
     async ({ query }) => {
-      const guard = assertReadOnlySelect(query);
-      if (!guard.ok) {
-        throw new Error(`Query rejected by read-only guard: ${guard.reason}`);
-      }
+      requireReadOnlySelect('optimize_sql', query);
 
       const pool = getPool();
       const conn = await pool.getConnection();
