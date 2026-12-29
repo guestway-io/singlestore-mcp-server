@@ -73,3 +73,109 @@ describe('assertReadOnlySelect', () => {
     assert.equal(r.ok, true);
   });
 });
+
+describe('SingleStore syntax', () => {
+  for (const query of [
+    'SELECT object_id :> CHAR(64) AS object_id FROM audit_events',
+    'SELECT id !:> BIGINT FROM t',
+    'SELECT config::$a, config::a::$b, config::%c FROM t',
+    'SELECT config::$`start` FROM t',
+    "SELECT REPLACE(name, 'a', 'b'), TRUNCATE (price, 2) FROM t",
+    'SELECT status, COUNT(*) FROM t GROUP BY status',
+    'SELECT PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY id) FROM t',
+    'SELECT * FROM t JOIN TABLE(JSON_TO_ARRAY(config)) j',
+    '(SELECT 1) UNION ALL (SELECT 2)',
+    '-- why\nselect 1; -- done',
+    'SELECT updated_at, offset_id FROM t',
+    'SELECT MIN(check_in) AS start, config::$start FROM t WHERE t.start > 1',
+    'SELECT * FROM t USE INDEX (PRIMARY)',
+    'SELECT id :> CHAR(36) CHARACTER SET utf8mb4 FROM t',
+    'WITH RECURSIVE x (a) AS (SELECT 1) SELECT * FROM x',
+  ]) {
+    it(`accepts ${JSON.stringify(query)}`, () => {
+      assert.deepEqual(assertReadOnlySelect(query), { ok: true });
+    });
+  }
+
+  for (const query of [
+    'SHOW TABLES',
+    'SELECTED',
+    'REPLACE INTO t VALUES (1)',
+    'TRUNCATE t',
+    'WITH x AS (SELECT 1) DELETE FROM t',
+    'SELECT * FROM t LOCK IN SHARE MODE',
+    'SELECT id FROM t INTO @a',
+    "SELECT id :> CHAR(64) FROM t INTO S3 'bucket/key'",
+    'SELECT 1 :> CHAR(1); SELECT 2',
+  ]) {
+    it(`rejects ${JSON.stringify(query)}`, () => {
+      assert.equal(assertReadOnlySelect(query).ok, false);
+    });
+  }
+});
+
+// Each of these hides a token from a guard that reads the query differently than SingleStore.
+describe('hidden tokens', () => {
+  for (const query of [
+    'SELECT 1 /*!50000 INTO @a */',
+    'SELECT 1 /*! INTO @a */',
+    'SELECT 1--1 INTO @a',
+    'SELECT 1 AS `a\\` INTO @a -- `',
+    "SELECT 'a\\\\' INTO @a -- '",
+    "SELECT 'a''' INTO @a",
+    "SELECT 1 -- '\n INTO @a -- '",
+    'SELECT 1 # `\n INTO @a -- `',
+    "SELECT 1 -- '\r INTO @a -- '",
+    "SELECT 1 # '\r INTO @a -- '",
+    'SELECT `a`INTO @a',
+    'SELECT 1e0INTO @a',
+    'SELECT 1.5e+3INTO @a',
+    "SELECT 'a' INTO @a, 'b",
+    'SELECT 1 /* a',
+    "SELECT 'a",
+    'SELECT 1 /*\0INTO @a */',
+  ]) {
+    it(`rejects ${JSON.stringify(query)}`, () => {
+      assert.equal(assertReadOnlySelect(query).ok, false);
+    });
+  }
+});
+
+describe('forbidden tokens', () => {
+  for (const keyword of [
+    'INSERT', 'UPDATE', 'DELETE', 'REPLACE', 'CREATE', 'DROP', 'ALTER', 'RENAME',
+    'GRANT', 'REVOKE', 'LOAD', 'CALL', 'LOCK', 'UNLOCK', 'INTO',
+  ]) {
+    it(`rejects ${keyword} after a CTE, but not as a quoted name`, () => {
+      const { ok, reason } = assertReadOnlySelect(`WITH x AS (SELECT 1) ${keyword.toLowerCase()} t`);
+      assert.equal(ok, false);
+      assert.match(reason ?? '', new RegExp(`^Forbidden token detected: ${keyword} `));
+      assert.equal(assertReadOnlySelect(`SELECT 1 AS \`${keyword}\``).ok, true);
+    });
+  }
+
+  for (const statement of ['SET @a = 1', 'USE db', 'TRUNCATE t', 'START TRANSACTION', 'COMMIT']) {
+    it(`rejects ${statement} on its own and stacked`, () => {
+      assert.equal(assertReadOnlySelect(statement).ok, false);
+      assert.equal(assertReadOnlySelect(`SELECT 1; ${statement}`).ok, false);
+    });
+  }
+});
+
+// The table hint LEFT_JOIN takes the whole SingleStore node down.
+describe('WITH (...) hints', () => {
+  for (const query of [
+    'SELECT * FROM a WITH (LEFT_JOIN=TRUE) JOIN b ON a.id = b.id',
+    'SELECT * FROM a with/* x */(left_join = false)',
+    'SELECT * FROM `a`WITH(LEFT_JOIN=TRUE)',
+    'WITH x AS (SELECT * FROM a WITH\n(LEFT_JOIN=TRUE)) SELECT * FROM x',
+  ]) {
+    it(`rejects ${JSON.stringify(query)}`, () => {
+      assert.match(assertReadOnlySelect(query).reason ?? '', /hints are not allowed/);
+    });
+  }
+});
+
+it('explains that `--` needs a space', () => {
+  assert.match(assertReadOnlySelect('--top\nSELECT 1').reason ?? '', /before a space/);
+});

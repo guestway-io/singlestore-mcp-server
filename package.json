@@ -45,7 +45,6 @@
     "express-rate-limit": "^8.1.0",
     "helmet": "^8.1.0",
     "mysql2": "^3.22.0",
-    "node-sql-parser": "^5.4.0",
     "pino": "^10.0.0",
     "zod": "^3.23.8"
   },

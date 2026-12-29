@@ -34,6 +34,8 @@ export function createPool(cfg: AppConfig['db']): mysql.Pool {
     connectionLimit: cfg.connectionLimit,
     connectTimeout: cfg.connectTimeoutMs,
     multipleStatements: false,
+    // Integers beyond 2^53 come back as strings instead of losing digits.
+    supportBigNumbers: true,
     ssl,
   });
   logger.info(

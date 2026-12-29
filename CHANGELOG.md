@@ -6,6 +6,34 @@ project adheres to semantic versioning.
 
 ## [Unreleased]
 
+### Changed (December 2026)
+- The SQL guard no longer parses queries, and `node-sql-parser` is gone: it has
+  no SingleStore dialect, so it rejected valid queries (`:>` and `!:>` casts,
+  `::$`, `TABLE(...)`, `WITHIN GROUP`, a column named `status`). A query must
+  still be a single statement starting with `SELECT` or `WITH`, without a
+  forbidden token.
+- `REPLACE(...)` and `TRUNCATE(...)` are allowed as functions, as are names such
+  as `start`, `USE INDEX` and `CHARACTER SET`; every `SELECT ... INTO` is
+  rejected, not only `OUTFILE` and `DUMPFILE`.
+- `WITH (...)` hints are rejected explicitly (the parser used to refuse them):
+  the table hint `LEFT_JOIN` crashes the SingleStore node.
+- Binary columns come back as text, or as a `0x...` literal when they don't
+  hold text, instead of as an array of bytes.
+
+### Added (December 2026)
+- Queries the guard rejects are logged with the tool and the reason.
+
+### Fixed (December 2026)
+- `optimize_sql` returned zeros and no recommendations for every query: it
+  passed the result row to the analyzer instead of the profile in it.
+- Integers beyond 2^53 come back as strings instead of losing digits.
+
+### Security (December 2026)
+- The guard reads comments and quotes the way SingleStore does. It used to skip
+  `/*!50000 ... */` (which SingleStore executes), `--` without whitespace after
+  it (not a comment), text after a carriage return (which ends a line comment),
+  and a backslash before a closing backtick (not an escape).
+
 ### Removed (December 2026)
 - The office Mac mini deployment, which is gone: the `tunnel` sidecar (Studio's
   `/proxy` over Cloudflare Access), `docker-compose.yml`, and their README
