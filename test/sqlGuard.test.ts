@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { assertReadOnlySelect, maskQuery } from '../src/sqlGuard.js';
+import { assertReadOnlySelect } from '../src/sqlGuard.js';
 
 describe('assertReadOnlySelect', () => {
   it('accepts a plain SELECT', () => {
@@ -87,6 +87,10 @@ describe('SingleStore syntax', () => {
     '(SELECT 1) UNION ALL (SELECT 2)',
     '-- why\nselect 1; -- done',
     'SELECT updated_at, offset_id FROM t',
+    'SELECT MIN(check_in) AS start, config::$start FROM t WHERE t.start > 1',
+    'SELECT * FROM t USE INDEX (PRIMARY)',
+    'SELECT id :> CHAR(36) CHARACTER SET utf8mb4 FROM t',
+    'WITH RECURSIVE x (a) AS (SELECT 1) SELECT * FROM x',
   ]) {
     it(`accepts ${JSON.stringify(query)}`, () => {
       assert.deepEqual(assertReadOnlySelect(query), { ok: true });
@@ -128,6 +132,7 @@ describe('hidden tokens', () => {
     'SELECT 1.5e+3INTO @a',
     "SELECT 'a' INTO @a, 'b",
     'SELECT 1 /* a',
+    "SELECT 'a",
     'SELECT 1 /*\0INTO @a */',
   ]) {
     it(`rejects ${JSON.stringify(query)}`, () => {
@@ -136,15 +141,41 @@ describe('hidden tokens', () => {
   }
 });
 
-describe('maskQuery', () => {
-  it('blanks out literals, quoted identifiers and comments', () => {
-    assert.equal(
-      maskQuery("SELECT `a` FROM t WHERE x = 'guest@example.com' -- secret").sql,
-      "SELECT `` FROM t WHERE x = ''  ",
-    );
-  });
+describe('forbidden tokens', () => {
+  for (const keyword of [
+    'INSERT', 'UPDATE', 'DELETE', 'REPLACE', 'CREATE', 'DROP', 'ALTER', 'RENAME',
+    'GRANT', 'REVOKE', 'LOAD', 'CALL', 'LOCK', 'UNLOCK', 'INTO',
+  ]) {
+    it(`rejects ${keyword} after a CTE, but not as a quoted name`, () => {
+      const { ok, reason } = assertReadOnlySelect(`WITH x AS (SELECT 1) ${keyword.toLowerCase()} t`);
+      assert.equal(ok, false);
+      assert.match(reason ?? '', new RegExp(`^Forbidden token detected: ${keyword} `));
+      assert.equal(assertReadOnlySelect(`SELECT 1 AS \`${keyword}\``).ok, true);
+    });
+  }
 
-  it('drops the rest of an unterminated literal', () => {
-    assert.equal(maskQuery("SELECT 'guest@example.com").sql, 'SELECT ');
-  });
+  for (const statement of ['SET @a = 1', 'USE db', 'TRUNCATE t', 'START TRANSACTION', 'COMMIT']) {
+    it(`rejects ${statement} on its own and stacked`, () => {
+      assert.equal(assertReadOnlySelect(statement).ok, false);
+      assert.equal(assertReadOnlySelect(`SELECT 1; ${statement}`).ok, false);
+    });
+  }
+});
+
+// The table hint LEFT_JOIN takes the whole SingleStore node down.
+describe('WITH (...) hints', () => {
+  for (const query of [
+    'SELECT * FROM a WITH (LEFT_JOIN=TRUE) JOIN b ON a.id = b.id',
+    'SELECT * FROM a with/* x */(left_join = false)',
+    'SELECT * FROM `a`WITH(LEFT_JOIN=TRUE)',
+    'WITH x AS (SELECT * FROM a WITH\n(LEFT_JOIN=TRUE)) SELECT * FROM x',
+  ]) {
+    it(`rejects ${JSON.stringify(query)}`, () => {
+      assert.match(assertReadOnlySelect(query).reason ?? '', /hints are not allowed/);
+    });
+  }
+});
+
+it('explains that `--` needs a space', () => {
+  assert.match(assertReadOnlySelect('--top\nSELECT 1').reason ?? '', /before a space/);
 });

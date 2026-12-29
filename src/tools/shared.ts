@@ -1,8 +1,6 @@
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { logger } from '../logger.js';
-import { assertReadOnlySelect, maskQuery } from '../sqlGuard.js';
-
-const MAX_LOGGED_QUERY = 1000;
+import { assertReadOnlySelect } from '../sqlGuard.js';
 
 export function jsonResult(value: unknown): CallToolResult {
   return {
@@ -15,6 +13,11 @@ export function jsonResult(value: unknown): CallToolResult {
   };
 }
 
+/** For the descriptions of tools that return rows. */
+export const BINARY_COLUMNS_NOTE =
+  'Binary columns come back as text without their NUL padding, or as a 0x literal. ' +
+  "To match a padded BINARY(n) column, cast the value: id = 'abc' :> BINARY(40).";
+
 export function textResult(text: string): CallToolResult {
   return {
     content: [{ type: 'text', text }],
@@ -22,17 +25,14 @@ export function textResult(text: string): CallToolResult {
 }
 
 /**
- * Throws when the guard rejects the query, and logs the rejection. The logged
- * query has its literals and comments blanked out: they can hold guests' data.
+ * Throws when the guard rejects the query, and logs why. The query itself isn't
+ * logged: it can hold guests' data, and an unescaped quote defeats any masking.
  */
 export function requireReadOnlySelect(tool: string, query: string): void {
   const guard = assertReadOnlySelect(query);
   if (guard.ok) return;
 
-  logger.warn(
-    { tool, reason: guard.reason, query: maskQuery(query).sql.trim().slice(0, MAX_LOGGED_QUERY) },
-    'query rejected by read-only guard',
-  );
+  logger.warn({ tool, reason: guard.reason }, 'query rejected by read-only guard');
   throw new Error(`Query rejected by read-only guard: ${guard.reason}`);
 }
 

@@ -24,6 +24,8 @@ describe('jsonResult', () => {
     assert.equal(render(Buffer.from('00112233445566778899aabbccddeeff', 'hex')), '0x00112233445566778899aabbccddeeff');
     assert.equal(render(Buffer.from([0, 0, 0, 5])), '0x00000005');
     assert.equal(render(Buffer.from([0, 0])), '0x0000');
+    assert.equal(render(Buffer.from([0xff, 0xfe])), '0xfffe');
+    assert.equal(render(Buffer.from([0x41, 0x01])), '0x4101');
   });
 
   it('leaves other values alone', () => {
@@ -36,17 +38,16 @@ describe('jsonResult', () => {
 describe('requireReadOnlySelect', () => {
   afterEach(() => mock.restoreAll());
 
-  it('logs a rejected query without its literals', () => {
+  it('logs the reason, not the query', () => {
     const warn = mock.method(logger, 'warn', () => {});
     assert.throws(
-      () => requireReadOnlySelect('run_read_query', "DELETE FROM t WHERE email = 'guest@example.com'"),
-      /Query rejected by read-only guard: Only SELECT queries are allowed/,
+      () => requireReadOnlySelect('run_read_query', "SELECT 'O'Brien', 'guest@example.com'"),
+      /Query rejected by read-only guard: Unterminated '/,
     );
-    assert.deepEqual(warn.mock.calls[0]?.arguments[0], {
-      tool: 'run_read_query',
-      reason: 'Only SELECT queries are allowed',
-      query: "DELETE FROM t WHERE email = ''",
-    });
+    assert.deepEqual(warn.mock.calls[0]?.arguments, [
+      { tool: 'run_read_query', reason: "Unterminated '" },
+      'query rejected by read-only guard',
+    ]);
   });
 
   it('logs nothing for an accepted query', () => {

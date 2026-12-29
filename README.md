@@ -24,14 +24,16 @@ Five read-only tools, all annotated with `readOnlyHint: true`:
 
 `run_read_query` and `optimize_sql` only take a single statement that starts
 with `SELECT` or `WITH`. Stacked statements, DDL, DML, `SET`,
-`SELECT ... FOR UPDATE`, `SELECT ... INTO`, and executable comments
-(`/*! ... */`) are all rejected. The guard doesn't parse the SQL, so
+`SELECT ... FOR UPDATE`, `SELECT ... INTO`, executable comments
+(`/*! ... */`), and `WITH (...)` hints (`LEFT_JOIN` crashes the SingleStore
+node) are all rejected. The guard doesn't parse the SQL, so
 SingleStore's own syntax (`:>`, `::$`, ...) works; the read-only database user
-is what really prevents writes. Each rejection is logged with its reason and
-the query, without its literals and comments.
+is what really prevents writes. Each rejection is logged with its reason, not
+the query, which can hold guests' data.
 
-Binary columns come back as text when they hold text, else as a `0x...`
-literal.
+Binary columns come back as text, without their NUL padding, when they hold
+text, else as a `0x...` literal. SingleStore does compare that padding, so match
+a padded `BINARY(n)` column with `id = 'abc' :> BINARY(n)`.
 
 ## Guestway deployment
 

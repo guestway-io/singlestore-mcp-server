@@ -26,7 +26,7 @@ export function registerOptimizeSql(server: McpServer): void {
         await conn.query('SET SESSION profile_for_debug = ON');
         await conn.query(`PROFILE ${query}`);
         const [profileResult] = await conn.query<RowDataPacket[]>('SHOW PROFILE JSON');
-        const recommendations = analyzeProfileData(profileResult[0]);
+        const recommendations = analyzeProfileData(profileResult[0]?.['PROFILE']);
         return jsonResult({
           original_query: query,
           profile_summary: recommendations.summary,

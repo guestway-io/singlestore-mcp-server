@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { RowDataPacket } from 'mysql2';
 import { assertSafeIdentifier, getPool } from '../db.js';
-import { jsonResult } from './shared.js';
+import { BINARY_COLUMNS_NOTE, jsonResult } from './shared.js';
 
 export function registerDescribeTable(server: McpServer): void {
   server.registerTool(
@@ -10,7 +10,7 @@ export function registerDescribeTable(server: McpServer): void {
     {
       title: 'Describe table',
       description:
-        'Return the schema, row count, and a 5-row sample for the given table. Read-only.',
+        `Return the schema, row count, and a 5-row sample for the given table. Read-only. ${BINARY_COLUMNS_NOTE}`,
       inputSchema: {
         table: z.string().min(1).max(64).describe('Table name (alphanumeric/underscore only).'),
       },

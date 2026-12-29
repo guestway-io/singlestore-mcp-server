@@ -3,43 +3,34 @@ export interface SqlGuardResult {
   reason?: string;
 }
 
+// What can write or lock inside a single statement that starts with SELECT or
+// WITH, and other words SingleStore reserves. Words it also takes as a name
+// (START, COMMIT, TRUNCATE, ...) or uses in a SELECT (USE INDEX, CHARACTER SET)
+// can't start a statement there, so they aren't listed.
 const FORBIDDEN_KEYWORDS = [
   'INSERT',
   'UPDATE',
   'DELETE',
   'REPLACE',
-  'MERGE',
   'CREATE',
   'DROP',
   'ALTER',
-  'TRUNCATE',
   'RENAME',
   'GRANT',
   'REVOKE',
   'LOAD',
   'CALL',
-  'EXEC',
-  'EXECUTE',
-  'HANDLER',
   'LOCK',
   'UNLOCK',
-  'SET',
-  'USE',
-  'START',
-  'COMMIT',
-  'ROLLBACK',
-  'SAVEPOINT',
   // SELECT ... INTO writes to files, S3, Kafka, variables, ...
   'INTO',
 ];
 
-/** Statements that are also plain functions: REPLACE(str, a, b), TRUNCATE(n, d). */
-const ALSO_FUNCTIONS = new Set(['REPLACE', 'TRUNCATE']);
-
 const FORBIDDEN = FORBIDDEN_KEYWORDS.map((keyword) => ({
   keyword,
+  // REPLACE(str, a, b) is a function.
   pattern: new RegExp(
-    `(?<![A-Z0-9_])${keyword}(?![A-Z0-9_])${ALSO_FUNCTIONS.has(keyword) ? '(?!\\s*\\()' : ''}`,
+    `(?<![A-Z0-9_])${keyword}(?![A-Z0-9_])${keyword === 'REPLACE' ? '(?!\\s*\\()' : ''}`,
     'i',
   ),
 }));
@@ -50,9 +41,9 @@ const FORBIDDEN = FORBIDDEN_KEYWORDS.map((keyword) => ({
  * It doesn't parse the SQL: no parser we can use knows SingleStore's own syntax
  * (`:>`, `::$`, `TABLE(...)`, ...), so requiring a parse rejects valid queries.
  * It checks what is left once literals and comments are blanked out: one
- * statement, starting with SELECT or WITH, without a token that writes, locks
- * or changes the session. SingleStore itself reports syntax errors, and the
- * database user having only SELECT is what really prevents writes.
+ * statement, starting with SELECT or WITH, without a token that writes or locks.
+ * SingleStore itself reports syntax errors, and the database user having only
+ * SELECT is what really prevents writes.
  */
 export function assertReadOnlySelect(rawQuery: string): SqlGuardResult {
   const query = rawQuery?.trim();
@@ -74,14 +65,20 @@ export function assertReadOnlySelect(rawQuery: string): SqlGuardResult {
   }
 
   if (!/^[\s(]*(SELECT|WITH)(?![A-Z0-9_$])/i.test(sql)) {
-    return { ok: false, reason: 'Only SELECT queries are allowed' };
+    const hint = sql.startsWith('--') ? ' (`--` only starts a comment before a space)' : '';
+    return { ok: false, reason: `Only SELECT queries are allowed${hint}` };
+  }
+
+  // The table hint WITH (LEFT_JOIN=...) crashes the SingleStore node (9.0.30, 10.10.0).
+  if (/(?<![A-Z0-9_])WITH\s*\(/i.test(sql)) {
+    return { ok: false, reason: 'WITH (...) hints are not allowed: some crash SingleStore' };
   }
 
   for (const { keyword, pattern } of FORBIDDEN) {
     if (pattern.test(sql)) {
       return {
         ok: false,
-        reason: `Forbidden token detected: ${keyword} (if it is a column, alias or JSON key, put it in backticks)`,
+        reason: `Forbidden token detected: ${keyword} (if it is a column, alias or JSON key, put only that word in backticks)`,
       };
     }
   }
@@ -91,11 +88,11 @@ export function assertReadOnlySelect(rawQuery: string): SqlGuardResult {
 
 /**
  * Blanks out string literals, quoted identifiers and comments, reading them the
- * way SingleStore does: a difference would let a query hide a token from the
- * guard. `problem` is set when the query can't be read safely; `sql` then ends
- * where that was found.
+ * way SingleStore does (without ANSI_QUOTES in its sql_mode): a difference would
+ * let a query hide a token from the guard. `problem` is set when the query can't
+ * be read safely.
  */
-export function maskQuery(query: string): { sql: string; problem?: string } {
+function maskQuery(query: string): { sql: string; problem?: string } {
   let sql = '';
   let i = 0;
   const len = query.length;
