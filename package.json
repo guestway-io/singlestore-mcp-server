@@ -8,7 +8,7 @@
     "guestway-singlestore-mcp": "build/index.js"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "scripts": {
     "build": "rm -rf build && tsc --build --force && cp -R src/ca build/ca && chmod +x build/index.js",
