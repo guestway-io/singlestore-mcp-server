@@ -15,7 +15,11 @@ RUN npm run build
 FROM node:26-alpine AS runtime
 WORKDIR /app
 ENV NODE_ENV=production
-RUN apk add --no-cache curl tini
+# Alpine's security fixes since the base image was built. npm goes: only the
+# build stages use it, and its bundled packages have vulnerabilities of their own.
+RUN apk upgrade --no-cache \
+  && apk add --no-cache curl tini \
+  && rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 COPY --from=deps /app/node_modules ./node_modules
 COPY --from=build /app/build ./build
 COPY package.json ./

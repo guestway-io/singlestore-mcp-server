@@ -29,6 +29,9 @@ project adheres to semantic versioning.
 - Integers beyond 2^53 come back as strings instead of losing digits.
 
 ### Security (December 2026)
+- The image no longer contains npm, installs Alpine's security updates when it is
+  built, and has the fixed versions of the indirect dependencies (`cross-spawn`,
+  `fast-uri`, `hono`, `@hono/node-server`, `ip-address`).
 - The guard reads comments and quotes the way SingleStore does. It used to skip
   `/*!50000 ... */` (which SingleStore executes), `--` without whitespace after
   it (not a comment), text after a carriage return (which ends a line comment),
