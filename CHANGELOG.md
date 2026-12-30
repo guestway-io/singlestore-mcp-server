@@ -27,11 +27,23 @@ project adheres to semantic versioning.
 - `optimize_sql` returned zeros and no recommendations for every query: it
   passed the result row to the analyzer instead of the profile in it.
 - Integers beyond 2^53 come back as strings instead of losing digits.
+- `optimize_sql` reads numbers with thousands separators, so operators that take a
+  second or more are reported, and no longer asks for an index on an intermediate
+  result.
+- `run_read_query` warns when several columns share a name: a row only holds the
+  last one.
+- An unknown session gets a 404 instead of a 400, so clients start a new one after
+  a restart.
+- Sessions that go unused for 24 hours are dropped.
+- Stopping no longer hangs while a client has a stream open.
+- The health check no longer counts towards the rate limit.
 
 ### Security (December 2026)
 - The image no longer contains npm, installs Alpine's security updates when it is
   built, and has the fixed versions of the indirect dependencies (`cross-spawn`,
   `fast-uri`, `hono`, `@hono/node-server`, `ip-address`).
+- A request with an invalid body is no longer written to the logs, which Express
+  5.3 does by default.
 - The guard reads comments and quotes the way SingleStore does. It used to skip
   `/*!50000 ... */` (which SingleStore executes), `--` without whitespace after
   it (not a comment), text after a carriage return (which ends a line comment),

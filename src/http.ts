@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import http from 'node:http';
-import express, { type Request, type Response } from 'express';
+import express, { type NextFunction, type Request, type Response } from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
@@ -13,9 +13,14 @@ import { buildMcpServer } from './server.js';
 
 const MCP_PATH = '/mcp';
 
+/** Clients rarely close their session, so one that went unused this long is dropped. */
+const SESSION_IDLE_MS = 24 * 60 * 60 * 1000;
+
 interface ActiveSession {
   transport: StreamableHTTPServerTransport;
   server: McpServer;
+  openRequests: number;
+  lastUsed: number;
 }
 
 export interface HttpServerHandle {
@@ -23,7 +28,7 @@ export interface HttpServerHandle {
   port: number;
 }
 
-export async function startHttpServer(cfg: AppConfig): Promise<HttpServerHandle> {
+export async function startHttpServer(cfg: AppConfig, sessionIdleMs = SESSION_IDLE_MS): Promise<HttpServerHandle> {
   const sessions = new Map<string, ActiveSession>();
 
   const app = express();
@@ -40,6 +45,11 @@ export async function startHttpServer(cfg: AppConfig): Promise<HttpServerHandle>
   };
   app.use(cors(corsOptions));
 
+  // Before the rate limit: in development the tunnel shares the health check's address.
+  app.get('/healthz', (_req, res) => {
+    res.status(200).json({ status: 'ok', sessions: sessions.size });
+  });
+
   app.use(
     rateLimit({
       windowMs: 60_000,
@@ -49,10 +59,6 @@ export async function startHttpServer(cfg: AppConfig): Promise<HttpServerHandle>
       message: { error: 'rate limit exceeded' },
     }),
   );
-
-  app.get('/healthz', (_req, res) => {
-    res.status(200).json({ status: 'ok', sessions: sessions.size });
-  });
 
   if (cfg.http.allowedHosts.length > 0) {
     app.use((req, res, next) => {
@@ -79,7 +85,7 @@ export async function startHttpServer(cfg: AppConfig): Promise<HttpServerHandle>
         const transport = new StreamableHTTPServerTransport({
           sessionIdGenerator: () => randomUUID(),
           onsessioninitialized: (id) => {
-            sessions.set(id, { transport, server });
+            sessions.set(id, session);
             logger.info({ sessionId: id, count: sessions.size }, 'mcp session opened');
           },
           onsessionclosed: (id) => {
@@ -88,12 +94,21 @@ export async function startHttpServer(cfg: AppConfig): Promise<HttpServerHandle>
           },
         });
         const server = buildMcpServer();
+        const session: ActiveSession = { transport, server, openRequests: 0, lastUsed: Date.now() };
         await server.connect(transport);
-        active = { transport, server };
+        active = session;
+      } else if (sessionId) {
+        // 404 tells the client to start a new session, for example after a deploy.
+        res.status(404).json({
+          jsonrpc: '2.0',
+          error: { code: -32_001, message: 'Session not found' },
+          id: null,
+        });
+        return;
       } else {
         res.status(400).json({
           jsonrpc: '2.0',
-          error: { code: -32_000, message: 'Bad Request: invalid or missing Mcp-Session-Id' },
+          error: { code: -32_000, message: 'Bad Request: missing Mcp-Session-Id' },
           id: null,
         });
         return;
@@ -104,7 +119,14 @@ export async function startHttpServer(cfg: AppConfig): Promise<HttpServerHandle>
         return;
       }
 
-      await active.transport.handleRequest(req, res, req.body);
+      const session = active;
+      session.openRequests++;
+      res.once('close', () => {
+        session.openRequests--;
+        session.lastUsed = Date.now();
+      });
+
+      await session.transport.handleRequest(req, res, req.body);
     } catch (err) {
       logger.error({ err }, 'mcp http handler error');
       if (!res.headersSent) {
@@ -121,6 +143,20 @@ export async function startHttpServer(cfg: AppConfig): Promise<HttpServerHandle>
   app.get(MCP_PATH, handler);
   app.delete(MCP_PATH, handler);
 
+  // Express's own handler logs the whole error, and a body-parser error holds the
+  // request body: SQL that can contain guests' data.
+  app.use((err: Error & { status?: number; type?: string }, _req: Request, res: Response, next: NextFunction) => {
+    const status = err.status ?? 500;
+    if (err.type) logger.warn({ type: err.type, status }, 'rejected request: invalid body');
+    else logger.error({ stack: err.stack, status }, 'http error');
+    if (res.headersSent) return next(err);
+    res.status(status).json({
+      jsonrpc: '2.0',
+      error: status < 500 ? { code: -32_700, message: 'Invalid request body' } : { code: -32_603, message: 'Internal error' },
+      id: null,
+    });
+  });
+
   const httpServer = http.createServer(app);
   await new Promise<void>((resolve, reject) => {
     httpServer.once('error', reject);
@@ -129,6 +165,16 @@ export async function startHttpServer(cfg: AppConfig): Promise<HttpServerHandle>
       resolve();
     });
   });
+
+  const sweep = setInterval(() => {
+    for (const [id, session] of sessions) {
+      if (session.openRequests > 0 || Date.now() - session.lastUsed < sessionIdleMs) continue;
+      sessions.delete(id);
+      logger.info({ sessionId: id, count: sessions.size }, 'mcp session expired');
+      session.transport.close().catch((err: unknown) => logger.warn({ err }, 'error closing session transport'));
+    }
+  }, Math.min(sessionIdleMs, 60_000));
+  sweep.unref();
 
   logger.info(
     {
@@ -153,7 +199,9 @@ export async function startHttpServer(cfg: AppConfig): Promise<HttpServerHandle>
   return {
     port: cfg.http.port,
     async close() {
-      await new Promise<void>((resolve) => httpServer.close(() => resolve()));
+      clearInterval(sweep);
+      const closed = new Promise<void>((resolve) => httpServer.close(() => resolve()));
+      // An open SSE stream keeps the server from closing, so end the sessions first.
       for (const [, session] of sessions) {
         try {
           await session.transport.close();
@@ -162,6 +210,8 @@ export async function startHttpServer(cfg: AppConfig): Promise<HttpServerHandle>
         }
       }
       sessions.clear();
+      httpServer.closeAllConnections();
+      await closed;
     },
   };
 }

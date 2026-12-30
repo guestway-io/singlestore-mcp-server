@@ -45,6 +45,10 @@ export function analyzeProfileData(profileData: unknown): OptimizationRecommenda
   }
 
   const queryInfo = profile?.query_info ?? {};
+  // SingleStore writes thousands separators ("exec_time: 7,122ms"), which the patterns below don't expect.
+  if (queryInfo.text_profile) {
+    queryInfo.text_profile = queryInfo.text_profile.replace(/(\d),(?=\d{3}(?!\d))/g, '$1');
+  }
   result.summary.total_runtime_ms = queryInfo.total_runtime_ms ?? '0';
 
   const compile = queryInfo.compile_time_stats?.total;
@@ -69,7 +73,8 @@ export function analyzeProfileData(profileData: unknown): OptimizationRecommenda
 
 function analyzeExecutionPlan(profile: ProfileShape, result: OptimizationRecommendation): void {
   const text = profile.query_info?.text_profile ?? '';
-  if (text.includes('TableScan') && !text.includes('IndexScan')) {
+  // `TableScan 0tmp` reads an intermediate result, which can't have an index.
+  if (/\bTableScan (?!\d+tmp\b)/.test(text) && !text.includes('IndexScan')) {
     result.suggestions.push({
       issue: 'Full table scan detected',
       recommendation: 'Add an index on the columns referenced in WHERE clauses to avoid scanning the entire table.',

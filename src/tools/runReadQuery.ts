@@ -22,14 +22,21 @@ export function registerRunReadQuery(server: McpServer): void {
     async ({ query }) => {
       requireReadOnlySelect('run_read_query', query);
 
-      const [rows] = await getPool().query<RowDataPacket[]>(query);
+      const [rows, fields] = await getPool().query<RowDataPacket[]>(query);
       const truncated = rows.length > MAX_ROWS;
       const trimmed = truncated ? rows.slice(0, MAX_ROWS) : rows;
+
+      // A row is an object, so of columns with the same name only the last one is in it.
+      const names = fields.map((field) => field.name);
+      const duplicates = [...new Set(names.filter((name, i) => names.indexOf(name) !== i))];
 
       return jsonResult({
         row_count: trimmed.length,
         truncated,
         ...(truncated ? { truncated_at: MAX_ROWS } : {}),
+        ...(duplicates.length > 0
+          ? { warning: `Several columns are named ${duplicates.join(', ')}: rows only hold the last one. Give them aliases.` }
+          : {}),
         rows: trimmed,
       });
     },

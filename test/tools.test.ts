@@ -20,7 +20,8 @@ describe('query tools', () => {
     });
     const query = async (sql: string) => {
       statements.push(sql);
-      return [sql === 'SHOW PROFILE JSON' ? [{ PROFILE: JSON.stringify(profile) }] : [{ a: 1 }]];
+      if (sql === 'SHOW PROFILE JSON') return [[{ PROFILE: JSON.stringify(profile) }], []];
+      return [[{ a: 1 }], sql.includes('JOIN') ? [{ name: 'a' }, { name: 'a' }] : [{ name: 'a' }]];
     };
     mock.method(pool, 'query', query as never);
     mock.method(pool, 'getConnection', (async () => ({ query, release() {} })) as never);
@@ -55,6 +56,13 @@ describe('query tools', () => {
     const { text } = await call('run_read_query', 'SELECT id :> CHAR(3) FROM t');
     assert.deepEqual(JSON.parse(text).rows, [{ a: 1 }]);
     assert.deepEqual(statements, ['SELECT id :> CHAR(3) FROM t']);
+  });
+
+  it('run_read_query warns when columns share a name', async () => {
+    const joined = await call('run_read_query', 'SELECT x.a, y.a FROM x JOIN y');
+    assert.match(JSON.parse(joined.text).warning, /named a:/);
+    const single = await call('run_read_query', 'SELECT a FROM x');
+    assert.equal(JSON.parse(single.text).warning, undefined);
   });
 
   it('optimize_sql reports the timings in the profile', async () => {
