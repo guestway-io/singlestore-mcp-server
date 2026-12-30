@@ -14,10 +14,10 @@ name: Publish image to GHCR
 # imagePullSecret. Set it once at:
 # https://github.com/orgs/guestway-io/packages/container/singlestore-mcp-server/settings
 #
-# Trigger from the Actions tab. After a successful run, force-deploy the
-# Fargate service so it pulls the new :latest:
-#   aws ecs update-service --force-new-deployment \
-#     --cluster guestway-fargate-production --service production-mcp
+# Trigger from the Actions tab. This doesn't deploy: the stacks pin a digest.
+# After a successful run, put the new digest in the infrastructure repo's
+# fargate/images/singlestore-mcp-server/Dockerfile, run
+# `fargate/images/images.sh sync` and merge.
 
 on:
   workflow_dispatch:
@@ -65,6 +65,7 @@ jobs:
             type=sha,prefix=sha-
 
       - name: Build and push
+        id: build
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -73,6 +74,8 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          # Without this a cached layer would skip Alpine's newer security updates.
+          no-cache-filters: runtime
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -85,11 +88,10 @@ jobs:
             echo "${{ steps.meta.outputs.tags }}"
             echo '```'
             echo ""
-            echo "Force the Fargate service to pull the new image:"
+            echo "This doesn't deploy. Put the new digest in the infrastructure repo's"
+            echo "\`fargate/images/singlestore-mcp-server/Dockerfile\`, run \`fargate/images/images.sh sync\` and merge:"
             echo ""
-            echo '```bash'
-            echo "aws ecs update-service --force-new-deployment \\"
-            echo "  --cluster guestway-fargate-production \\"
-            echo "  --service production-mcp"
+            echo '```'
+            echo "${{ steps.build.outputs.digest }}"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
