@@ -47,7 +47,7 @@ the **Publish image to GHCR** workflow.
 
 ## Requirements
 
-- Node.js 20+ (Docker image pins Node 22).
+- Node.js 22+ (Docker image pins Node 26).
 - A reachable SingleStore (MySQL protocol) endpoint, set in `SINGLESTORE_HOST`.
 - A SingleStore user with **read-only** privileges. Do not point this
   server at a user that can write or DDL.
